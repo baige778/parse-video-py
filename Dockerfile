@@ -40,6 +40,7 @@ RUN uv pip install --system ".[all,douyin]" \
            done; \
          fi \
          && apt-get update \
+         && apt-get install -y --no-install-recommends libatomic1 libgcc-s1 \
          && python -m playwright install --with-deps chromium; \
        fi \
     && mkdir -p /data
