@@ -1,6 +1,6 @@
 [project]
 name = "parse-video-py"
-version = "0.0.16"
+version = "0.0.17"
 description = "视频解析服务，支持 20+ 平台去水印解析"
 requires-python = ">=3.10"
 license = "MIT"
@@ -40,6 +40,10 @@ all = ["parse-video-py[web,cli]"]
 douyin = [
     "playwright>=1.40",
 ]
+# 视频号登录态浏览器兜底（与 douyin 同一套 playwright，装一次即可）
+channels = [
+    "playwright>=1.40",
+]
 
 [project.scripts]
 parse-video-py = "parse_video_py.cli:app"
@@ -60,3 +64,6 @@ profile = "black"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 asyncio_mode = "auto"
+markers = [
+    "live: 需要真实网络与登录态/Cookie 的链路自检（默认跳过）",
+]

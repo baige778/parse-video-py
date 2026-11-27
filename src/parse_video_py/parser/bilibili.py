@@ -105,12 +105,14 @@ class BiliBili(BaseParser):
         except Exception:
             raise ValueError("URL格式无效")
 
-        if "b23.tv" in parsed_url.netloc:
+        host = (parsed_url.netloc or "").lower()
+        _is_bili_host = host == "bilibili.com" or host.endswith(".bilibili.com")
+        if host and not _is_bili_host:
             async with create_async_client(follow_redirects=False) as client:
                 resp = await client.get(raw_url, headers=self.get_default_headers())
                 location = resp.headers.get("location")
                 if not location:
-                    raise ValueError("无法从b23.tv获取重定向链接")
+                    raise ValueError(f"无法从短链获取重定向链接: {host}")
                 return await self._get_bvid_from_url(location)
 
         if "bilibili.com" in parsed_url.netloc:

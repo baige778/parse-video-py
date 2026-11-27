@@ -265,4 +265,203 @@ async def douyin_login_logged_in():
     return {"code": 200, "msg": "ok", "data": {"logged_in": logged_in}}
 
 
+
+# ============ 账号中心（仅抖音扫码登录） ============
+
+import asyncio as _asyncio
+import json as _json
+import pathlib as _pathlib
+import time as _time
+
+_CACHE_FILE = _pathlib.Path("/data/account_cache.json")
+_ACCOUNT_CACHE: dict = {}
+_QR_STATE: dict = {}
+
+
+def _load_cache() -> dict:
+    global _ACCOUNT_CACHE
+    if _ACCOUNT_CACHE:
+        return _ACCOUNT_CACHE
+    try:
+        _ACCOUNT_CACHE = _json.loads(_CACHE_FILE.read_text(encoding="utf-8"))
+    except Exception:
+        _ACCOUNT_CACHE = {}
+    return _ACCOUNT_CACHE
+
+
+def _save_cache() -> None:
+    try:
+        _CACHE_FILE.parent.mkdir(parents=True, exist_ok=True)
+        _CACHE_FILE.write_text(_json.dumps(_ACCOUNT_CACHE, ensure_ascii=False), encoding="utf-8")
+    except Exception:
+        pass
+
+
+async def _douyin_profile() -> dict:
+    """读取抖音昵称/头像/有效期（可能较慢，只在后台刷新时调用）。"""
+    info = {"name": "", "avatar": "", "expires_at": ""}
+    getter = getattr(douyin_browser, "get_profile", None)
+    if callable(getter):
+        try:
+            got = await getter()
+            name = (got.get("name") or "").strip()
+            if name in ("搜索", "登录", "注册", "首页"):
+                name = ""
+            got["name"] = name
+            return got
+        except Exception:
+            return info
+
+    async def _read(ctx):
+        import time as _time
+        try:
+            cookies = await ctx.cookies()
+            for c in cookies:
+                if c.get("name") in ("sessionid", "sid_tt") and c.get("expires"):
+                    info["expires_at"] = _time.strftime(
+                        "%Y-%m-%d %H:%M", _time.localtime(float(c["expires"]))
+                    )
+                    break
+        except Exception:
+            pass
+        page = await ctx.new_page()
+        try:
+            await page.goto("https://www.douyin.com/", wait_until="domcontentloaded", timeout=15000)
+            await page.wait_for_timeout(2500)
+            data = await page.evaluate(
+                "() => { const img=document.querySelector('img[src*=\'aweme-avatar\']');"
+                " return {avatar: img?img.src:'', name: img&&img.alt?img.alt.trim():''}; }"
+            )
+            name = (data.get("name") or "").strip()
+            if name in ("搜索", "登录", "注册", "首页"):
+                name = ""
+            info["avatar"] = data.get("avatar", "")
+            info["name"] = name
+        except Exception:
+            pass
+        finally:
+            try:
+                await page.close()
+            except Exception:
+                pass
+        return info
+
+    try:
+        return await douyin_browser.with_context(_read)
+    except Exception:
+        return info
+
+
+async def _compute_account(platform: str) -> dict:
+    if platform != "douyin":
+        raise HTTPException(400, "unknown platform")
+    logged_in = False
+    try:
+        logged_in = await douyin_browser.is_logged_in()
+    except Exception:
+        logged_in = False
+    profile = await _douyin_profile() if logged_in else {}
+    return {
+        "logged_in": logged_in,
+        "name": profile.get("name", ""),
+        "avatar": profile.get("avatar", ""),
+        "expires_at": profile.get("expires_at", ""),
+        "status": "success" if logged_in else "idle",
+        "updated_at": int(_time.time()),
+    }
+
+
+async def _refresh_account(platform: str) -> dict:
+    data = await _compute_account(platform)
+    _load_cache()[platform] = data
+    _save_cache()
+    return data
+
+
+def _quick_status(platform: str) -> dict:
+    cache = _load_cache()
+    data = cache.get(platform)
+    if data is None:
+        _asyncio.create_task(_refresh_account(platform))
+        return {"logged_in": False, "name": "", "avatar": "", "expires_at": "",
+                "status": "unknown", "loading": True}
+    age = int(_time.time()) - int(data.get("updated_at") or 0)
+    if age > 300:
+        _asyncio.create_task(_refresh_account(platform))
+    out = dict(data)
+    out["age"] = age
+    out["loading"] = False
+    return out
+
+
+@app.get("/accounts/status", dependencies=_auth_dependency)
+async def accounts_status():
+    return {"code": 200, "data": {"douyin": _quick_status("douyin")}}
+
+
+async def _start_qr(platform: str) -> None:
+    _QR_STATE[platform] = {"status": "loading"}
+    try:
+        res = await get_douyin_login_manager().start_qrcode()
+        data = dict(res.get("data") or {})
+        data["status"] = data.get("status") or "pending"
+        if res.get("code") != 200:
+            data = {"status": "failed", "error": str(res.get("msg") or "")}
+    except Exception as exc:  # noqa: BLE001
+        data = {"status": "failed", "error": f"{type(exc).__name__}: {exc}"}
+    _QR_STATE[platform] = data
+
+
+@app.get("/accounts/douyin/qrcode", dependencies=_auth_dependency)
+async def accounts_qrcode():
+    platform = "douyin"
+    cur = _QR_STATE.get(platform) or {}
+    if cur.get("status") not in ("pending", "success") and not cur.get("_started"):
+        cur["_started"] = True
+        _QR_STATE[platform] = cur
+        _asyncio.create_task(_start_qr(platform))
+    return {"code": 200, "data": {"status": "loading"}}
+
+
+@app.get("/accounts/douyin/status", dependencies=_auth_dependency)
+async def accounts_platform_status():
+    platform = "douyin"
+    data = _quick_status(platform)
+    qr = _QR_STATE.get(platform) or {}
+    if qr.get("status") == "pending" and qr.get("qrcode_base64"):
+        data["qrcode_base64"] = qr["qrcode_base64"]
+        data["qr_status"] = "pending"
+    elif qr.get("status") == "failed":
+        data["qr_status"] = "failed"
+        data["qr_error"] = qr.get("error", "")
+    else:
+        data["qr_status"] = qr.get("status", "idle")
+    return {"code": 200, "data": data}
+
+
+@app.post("/accounts/douyin/logout", dependencies=_auth_dependency)
+async def accounts_logout():
+    platform = "douyin"
+    try:
+        await get_douyin_login_manager().cancel()
+        try:
+            await douyin_browser.shutdown()
+        except Exception:
+            pass
+    finally:
+        _QR_STATE.pop(platform, None)
+        _load_cache()[platform] = {
+            "logged_in": False, "name": "", "avatar": "", "expires_at": "",
+            "status": "idle", "updated_at": int(_time.time()),
+        }
+        _save_cache()
+    return {"code": 200, "data": _load_cache()[platform]}
+
+
+@app.post("/accounts/douyin/refresh", dependencies=_auth_dependency)
+async def accounts_refresh():
+    data = await _refresh_account("douyin")
+    return {"code": 200, "data": data}
+
+
 mcp.setup_server()

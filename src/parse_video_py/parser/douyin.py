@@ -233,17 +233,24 @@ class DouYin(BaseParser):
 
         # 获取视频和音频播放地址
         video_url = ""
+        video_url_list = []
         music_url = ""
         if "video" in data and "play_addr" in data["video"]:
             if "url_list" in data["video"]["play_addr"]:
-                video_url = data["video"]["play_addr"]["url_list"][0].replace(
-                    "playwm", "play"
-                )
+                # 保留全部镜像：抖音同一文件会给 2~3 个 CDN 域名，速度差可达数倍
+                video_url_list = [
+                    u.replace("playwm", "play")
+                    for u in data["video"]["play_addr"]["url_list"]
+                    if u
+                ]
+                if video_url_list:
+                    video_url = video_url_list[0]
             music_url = data["video"]["play_addr"].get("uri", "")
 
         # 如果图集地址不为空时，因为没有视频，上面抖音返回的视频地址无法访问，置空处理
         if len(images) > 0:
             video_url = ""
+            video_url_list = []
         else:
             # 图集时, video.play_addr.uri 是音频地址; 视频时不是
             music_url = ""
@@ -266,6 +273,7 @@ class DouYin(BaseParser):
         video_info = VideoInfo(
             video_url=video_mp4_url,
             cover_url=cover_url,
+            video_url_list=video_url_list,
             music_url=music_url,
             title=data.get("desc", ""),
             images=images,

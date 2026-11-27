@@ -1,5 +1,7 @@
+import ipaddress
 import os
 import time
+from urllib.parse import urlsplit
 
 from .acfun import AcFun
 from .base import VideoInfo, VideoSource
@@ -58,6 +60,9 @@ video_source_info_mapping = {
             "www.bilibili.com",
             "b23.tv",
             "m.bilibili.com",
+            "bili2233.cn",
+            "bili22.cn",
+            "bili23.cn",
         ],
         "parser": BiliBili,
     },
@@ -175,6 +180,37 @@ def _cache_set(key: str, info: VideoInfo) -> None:
         _info_cache[key] = (time.monotonic(), info)
 
 
+
+def _is_blocked_host(host: str) -> bool:
+    """内网/回环地址不跟跳转，避免被当作跳板。"""
+    if not host:
+        return True
+    try:
+        literal = ipaddress.ip_address(host)
+    except ValueError:
+        literal = None
+    if literal is not None:
+        return (literal.is_private or literal.is_loopback or literal.is_link_local
+                or literal.is_reserved or literal.is_multicast or literal.is_unspecified)
+    return False
+
+
+async def _resolve_redirect(url: str, timeout: float = 5.0) -> str:
+    """跟随跳转返回最终地址；失败返回空串。"""
+    from ..utils import create_async_client
+
+    host = (urlsplit(url).hostname or "").lower()
+    if _is_blocked_host(host):
+        return ""
+    try:
+        async with create_async_client(follow_redirects=True) as client:
+            resp = await client.get(url, timeout=timeout)
+            final = str(resp.url)
+    except Exception:
+        return ""
+    return final if final and final != url else ""
+
+
 async def parse_video_share_url(share_url: str) -> VideoInfo:
     """
     解析分享链接, 获取视频信息
@@ -194,6 +230,15 @@ async def parse_video_share_url(share_url: str) -> VideoInfo:
         if source:
             break
 
+    if not source:
+        # 未识别的域名：可能是平台的新短链域名，跟随跳转后再匹配一次
+        resolved = await _resolve_redirect(share_url)
+        if resolved and resolved != share_url:
+            for item_source, item_source_info in video_source_info_mapping.items():
+                if any(d in resolved for d in item_source_info["domain_list"]):
+                    source = item_source
+                    share_url = resolved
+                    break
     if not source:
         raise ValueError(f"share url [{share_url}] does not have source config")
 

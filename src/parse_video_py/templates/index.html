@@ -14,7 +14,32 @@
     <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/file-saver@2.0.5/dist/FileSaver.min.js"></script>
 </head>
-<body>
+<style>
+.acct-panel{position:fixed;right:292px;top:16px;z-index:1300;display:flex;flex-direction:column;align-items:center}
+.acct-toggle{width:46px;height:46px;border-radius:50%;background:#fff;box-shadow:0 3px 12px rgba(0,0,0,.15);display:flex;align-items:center;justify-content:center;cursor:pointer;font-size:20px;user-select:none}
+.acct-list{display:none;margin-top:10px;background:#fff;border-radius:16px;box-shadow:0 10px 30px rgba(0,0,0,.16);padding:10px;flex-direction:column;gap:10px}
+.acct-panel.open .acct-list{display:flex}
+.acct-item{width:46px;height:46px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:21px;cursor:pointer;background:#f4f4f7;position:relative;transition:.15s}
+.acct-item:hover{transform:scale(1.06)}
+.acct-item.on{background:#e8f7ee}
+.acct-item .dot{position:absolute;right:3px;bottom:3px;width:9px;height:9px;border-radius:50%;background:#c8c8c8}
+.acct-item.on .dot{background:#22c55e}
+.acct-mask{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center;z-index:2100}
+.acct-mask.show{display:flex}
+.acct-card{background:#fff;border-radius:16px;padding:22px;width:320px;max-width:92vw;text-align:center;box-shadow:0 20px 60px rgba(0,0,0,.28)}
+.acct-card img.qr{width:220px;height:220px;object-fit:contain;border:1px solid #eee;border-radius:10px}
+.acct-card .avatar{width:68px;height:68px;border-radius:50%;object-fit:cover;background:#eee}
+.acct-card .name{font-weight:600;margin-top:12px;font-size:16px}
+.acct-card .meta{color:#8a8a8a;font-size:12px;margin-top:6px;line-height:1.7}
+.acct-card .hint{color:#666;font-size:13px;margin-top:12px}
+.acct-actions{display:flex;gap:10px;margin-top:18px;justify-content:center}
+.acct-btn{border:none;border-radius:9px;padding:9px 18px;cursor:pointer;font-size:14px}
+.acct-btn.primary{background:#ff4d6a;color:#fff}
+.acct-btn.ghost{background:#f2f2f5;color:#333}
+.acct-btn:disabled{opacity:.5;cursor:default}
+body.dark .acct-toggle,body.dark .acct-list,body.dark .acct-card{background:#222;color:#eee}
+body.dark .acct-item{background:#2d2d33}
+</style><body>
 <style>
     /* 主题选择器样式 */
     .theme-selector {
@@ -3126,5 +3151,118 @@ window.addEventListener('resize', function() {
 });
 </script>
 
-</body>
+<div class="acct-panel" id="acctPanel">
+  <div class="acct-toggle" onclick="toggleAcctPanel()">&#128100;</div>
+  <div class="acct-list">
+    <div class="acct-item" id="acct-btn-douyin" onclick="openAccount('douyin')">&#127925;<i class="dot"></i></div>
+    
+  </div>
+</div>
+<div class="acct-mask" id="acctMask" onclick="if(event.target===this)closeAccount()">
+  <div class="acct-card" id="acctCard"></div>
+</div>
+<script>
+(function(){
+  var PLAT = {douyin:{icon:'\uD83C\uDFB5',name:'\u6296\u97F3'}};
+  var state = {data:{}, timer:null, platform:null, qrShown:false};
+
+  function api(url, opt){
+    return fetch(url, Object.assign({credentials:'same-origin'}, opt||{})).then(function(r){return r.json();});
+  }
+  function $(id){ return document.getElementById(id); }
+
+  window.toggleAcctPanel = function(){
+    var p = $('acctPanel'); p.classList.toggle('open');
+    if(p.classList.contains('open')) loadAccounts();
+  };
+
+  function paintButtons(){
+    ['douyin'].forEach(function(p){
+      var el = $('acct-btn-'+p); if(!el) return;
+      var info = state.data[p] || {};
+      el.classList.toggle('on', !!info.logged_in);
+      el.title = PLAT[p].name + (info.logged_in ? '\uFF1A' + (info.name||'\u5DF2\u767B\u5F55') : '\uFF1A\u672A\u767B\u5F55');
+    });
+  }
+
+  window.loadAccounts = function(){
+    return api('/accounts/status').then(function(res){
+      state.data = (res && res.data) || {};
+      paintButtons(); return state.data;
+    }).catch(function(){ return {}; });
+  };
+
+  function renderAccount(p){
+    var info = state.data[p] || {};
+    var av = info.avatar ? '<img class="avatar" src="'+info.avatar+'" onerror="this.style.display=\'none\'">' : '<div class="avatar"></div>';
+    $('acctCard').innerHTML =
+      '<div class="hint">'+PLAT[p].icon+' '+PLAT[p].name+'</div>' + av +
+      '<div class="name">'+(info.name||'\u5DF2\u767B\u5F55\u8D26\u53F7')+'</div>' +
+      '<div class="meta">'+(info.expires_at?('\u6709\u6548\u671F\u81F3\uFF1A'+info.expires_at):'\u6709\u6548\u671F\uFF1A\u672A\u77E5')+'</div>' +
+      '<div class="acct-actions">' +
+        '<button class="acct-btn ghost" onclick="refreshAccount()">\u5237\u65B0</button>' +
+        '<button class="acct-btn primary" onclick="logoutAccount()">\u9000\u51FA\u8D26\u53F7</button>' +
+      '</div>';
+  }
+
+  function renderQr(p, data){
+    var qr = data.qrcode_base64 ? '<img class="qr" src="data:image/png;base64,'+data.qrcode_base64+'">' : '';
+    var tip = data.qr_status === 'failed'
+      ? ('\u4E8C\u7EF4\u7801\u83B7\u53D6\u5931\u8D25\uFF1A' + (data.qr_error || '\u672A\u77E5\u9519\u8BEF'))
+      : (qr ? ('\u8BF7\u4F7F\u7528' + PLAT[p].name + 'APP\u626B\u7801\u767B\u5F55') : '\u6B63\u5728\u83B7\u53D6\u4E8C\u7EF4\u7801\u2026');
+    $('acctCard').innerHTML =
+      '<div class="hint">'+PLAT[p].icon+' '+PLAT[p].name+'</div>' + qr +
+      '<div class="hint">'+tip+'</div>' +
+      '<div class="acct-actions"><button class="acct-btn ghost" onclick="closeAccount()">\u5173\u95ED</button></div>';
+  }
+
+  function poll(){
+    clearInterval(state.timer);
+    state.timer = setInterval(function(){
+      var p = state.platform; if(!p) return;
+      api('/accounts/'+p+'/status').then(function(res){
+        var d = (res && res.data) || {};
+        state.data[p] = Object.assign({}, state.data[p], d);
+        if(d.logged_in){ clearInterval(state.timer); state.timer=null; paintButtons(); renderAccount(p); return; }
+        if(d.qrcode_base64 && !state.qrShown){ state.qrShown = true; renderQr(p, d); }
+        if(d.qr_status === 'failed' && !state.qrShown){ state.qrShown = true; renderQr(p, d); }
+      }).catch(function(){});
+    }, 1500);
+  }
+
+  window.openAccount = function(p){
+    state.platform = p; state.qrShown = false;
+    $('acctMask').classList.add('show');
+    var info = state.data[p] || {};
+    if(info.logged_in){ renderAccount(p); return; }
+    $('acctCard').innerHTML = '<div class="hint">'+PLAT[p].icon+' '+PLAT[p].name+'</div><div class="hint">\u6B63\u5728\u83B7\u53D6\u4E8C\u7EF4\u7801\u2026</div>';
+    api('/accounts/'+p+'/qrcode').then(function(){ poll(); }).catch(function(){ poll(); });
+  };
+
+  window.closeAccount = function(){
+    clearInterval(state.timer); state.timer=null; state.platform=null; state.qrShown=false;
+    $('acctMask').classList.remove('show');
+  };
+
+  window.logoutAccount = function(){
+    var p = state.platform; if(!p) return;
+    api('/accounts/'+p+'/logout', {method:'POST'}).then(function(res){
+      state.data[p] = (res && res.data) || {logged_in:false};
+      paintButtons(); closeAccount(); loadAccounts();
+    });
+  };
+
+  window.refreshAccount = function(){
+    var p = state.platform; if(!p) return;
+    var btn = $('acctCard').querySelector('.acct-btn.ghost');
+    if(btn){ btn.disabled = true; btn.textContent='\u5237\u65B0\u4E2D\u2026'; }
+    api('/accounts/'+p+'/refresh', {method:'POST'}).then(function(res){
+      state.data[p] = (res && res.data) || state.data[p];
+      paintButtons(); renderAccount(p);
+    }).catch(function(){ renderAccount(p); });
+  };
+
+  setTimeout(function(){ loadAccounts(); }, 600);
+})();
+</script></body>
 </html>

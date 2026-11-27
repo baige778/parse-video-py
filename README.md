@@ -4,7 +4,7 @@
 
 Python 短视频 / 图集去水印解析服务
 
-**26 平台视频 · 5 平台图集 · LivePhoto · Web API / CLI / MCP**
+**27 平台视频 · 5 平台图集 · LivePhoto · Web API / CLI / MCP**
 
 镜像托管于 GitHub Container Registry：`ghcr.io/baige778/parse-video-py`
 
@@ -23,7 +23,7 @@ Python 短视频 / 图集去水印解析服务
 
 ## 简介
 
-- **视频解析**：26 个平台去水印直链
+- **视频解析**：27 个平台去水印直链
 - **图集解析**：抖音 / 快手 / 小红书 / 皮皮虾 / 微博，含 LivePhoto（抖音、小红书）
 - **三种接入方式**：FastAPI Web API（含前端页面）、CLI 命令行、[MCP](https://modelcontextprotocol.io/)（`/mcp`）
 - **抖音风控兜底**：原生 HTML 解析 → 持久化登录态无头浏览器兜底，逐级降级
@@ -99,6 +99,7 @@ Python 短视频 / 图集去水印解析服务
 | 哔哩哔哩 | ✔ |
 | 腾讯视频 | ✔ |
 | Twitter/X | ✔ |
+| 微信视频号 | ✔（需元宝 Cookie 或扫码登录，见下） |
 
 ## Docker 部署（推荐）
 
@@ -107,7 +108,7 @@ Python 短视频 / 图集去水印解析服务
 ```bash
 docker pull ghcr.io/baige778/parse-video-py:latest
 # 或指定版本
-docker pull ghcr.io/baige778/parse-video-py:v0.0.16
+docker pull ghcr.io/baige778/parse-video-py:v0.0.17
 ```
 
 > 公开仓库的 GHCR 镜像可匿名拉取；若提示未授权，先
@@ -221,6 +222,78 @@ uvicorn parse_video_py.web:app --reload
 | `视频存在观看限制（审核中/仅App可见/需登录等），暂无法解析` | 视频在网页端被限制观看，网页渠道无法获取，非服务故障 |
 | `视频不存在或已删除` | 视频已删除 / 私密 |
 
+## 微信视频号解析（元宝 Cookie / 扫码登录）
+
+视频号（`https://weixin.qq.com/sph/xxxx`）**没有稳定的免登录取流接口**，
+分享链接直接请求腾讯预览接口只能拿到封面 / 文案 / 作者，拿不到视频直链。
+本仓库按三级策略自动降级，任选其一开启即可出直链：
+
+| 策略 | 开关 | 成本与稳定性 |
+|---|---|---|
+| ① 元宝通道（推荐） | `PARSE_VIDEO_PY_CHANNELS_YUANBAO_COOKIE` | 纯 HTTP、最快最稳；需要一个 [元宝](https://yuanbao.tencent.com) 账号的登录 Cookie |
+| ② 免登录预览 | 无需配置 | 只有封面/文案/图集，**没有视频直链**（腾讯侧不下发） |
+| ③ 登录态浏览器嗅探 | `GET /channels/login/qrcode` 扫码一次 | 依赖常驻 Chromium + 一个微信小号扫码，profile 落盘长期复用 |
+
+### 开启方式一：元宝 Cookie（纯 HTTP）
+
+浏览器登录 `yuanbao.tencent.com` 后，从开发者工具里复制完整 Cookie 请求头：
+
+```bash
+export PARSE_VIDEO_PY_CHANNELS_YUANBAO_COOKIE='pkg_access_uid=...; pkg_access_token=...; ...'
+```
+
+原理：`yuanbao.tencent.com/api/weixin/get_parse_result` 用分享链接换
+`playable_url`，其中的 `token`（generalToken）+ `eid`（exportId）是腾讯签发的
+临时预览凭证，再带着凭证请求 `channels.weixin.qq.com/finder-preview/api/feed/get_feed_info`
+即可取到 `objectDesc.media[0].url + urlToken`（原始无水印流）与 `decodeKey`。
+
+### 开启方式二：扫码登录视频号网页端
+
+```bash
+# 1) 取二维码（返回 base64，同时落盘 <data>/channels_qrcode.png），用微信扫码
+curl 'http://127.0.0.1:8000/channels/login/qrcode' | jq -r .data.qrcode_base64 | base64 -d > qr.png
+# 2) 轮询登录状态
+curl 'http://127.0.0.1:8000/channels/login/status' | jq
+```
+
+登录后服务会用常驻浏览器打开分享预览页，嗅探 `get_feed_info` 响应与
+`finder.video.qq.com` 播放请求拿真实直链；登录态落在
+`<data>/channels_profile`，与抖音兜底浏览器互不干扰。
+
+### 加密直链与自动解密
+
+视频号 CDN 的 MP4 **文件前 128KB 被 Isaac64 密钥流异或加密**，直接下载会得到
+无法播放的文件。解析响应因此多出两个字段：
+
+| 字段 | 说明 |
+|---|---|
+| `decode_key` | 解密种子（同一次响应的 `decodeKey`，与直链一一对应） |
+| `enc_limit` | 被加密的字节数（默认 131072） |
+
+**当 `decode_key` 非空时，`video_url` 已被自动改写成本服务的解密代理**
+（`/download?url=...&dk=...&enc=...`），调用方照常下载即得可播放 MP4，
+无需自己实现解密。若需要拿原始加密直链（例如自建解密），设置
+`PARSE_VIDEO_PY_PUBLIC_BASE_URL` 留空并读取 SDK 返回值，或用 CLI：
+
+```bash
+parse-video-py parse "https://weixin.qq.com/sph/xxxx" --format json
+parse-video-py decrypt -i enc.mp4 -o dec.mp4 -k <decode_key>
+```
+
+> 视频号直链与 `decodeKey` 的有效期都是**分钟级**，解析后请立刻下载。
+> 生产环境（Docker / 反向代理后）务必设置 `PARSE_VIDEO_PY_PUBLIC_BASE_URL=https://你的域名`，
+> 否则改写出的下载地址会用请求 Host，容器内地址外部不可达。
+
+常见失败原因与提示对照：
+
+| 报错 | 含义与处理 |
+|---|---|
+| `视频号仅解析到封面/文案，未取到视频直链` | 未配置元宝 Cookie 且未扫码登录，按上面两种方式任选其一 |
+| `元宝登录态无效（HTTP 401）` | Cookie 过期，重新复制元宝 Cookie |
+| `视频号未登录，请先调用 /channels/login/qrcode 扫码登录` | profile 里没有登录 Cookie，重新扫码 |
+| `视频号内容不可用: 此内容暂时无法播放` | 作品已删除 / 仅 App 可见 / 无权观看 |
+| `浏览器兜底不可用：未安装 playwright/Chromium` | `pip install playwright && playwright install chromium` |
+
 ## 对接 AstrBot 插件
 
 配套插件 [astrbot_plugin_api_video_parser](https://github.com/baige778/astrbot_plugin_api_video_parser) 配置
@@ -252,6 +325,23 @@ uvicorn parse_video_py.web:app --reload
 | `PARSE_VIDEO_PY_DOUYIN_BROWSER_HEADED_RETRY` | `0` | 无头失败是否转有头重试（容器无显示应关闭） |
 | `PARSE_VIDEO_PY_DOUYIN_CACHE_TTL` | `300` | 抖音结果缓存 TTL（秒，`0` 关闭） |
 | `PARSE_VIDEO_PY_CACHE_TTL` | `300` | 全平台结果缓存 TTL（秒，`0` 关闭） |
+
+### 微信视频号（channels）相关
+
+| 环境变量 | 默认值 | 说明 |
+|---|---|---|
+| `PARSE_VIDEO_PY_CHANNELS_YUANBAO_COOKIE` | 空 | 元宝登录 Cookie（纯 HTTP 取直链，推荐） |
+| `PARSE_VIDEO_PY_CHANNELS_YUANBAO_HEADERS` | 空 | 追加/覆盖元宝请求头（JSON 字符串，元宝侧调整时用） |
+| `PARSE_VIDEO_PY_CHANNELS_PREFER_BROWSER` | 空 | 设为 `1` 优先走登录浏览器嗅探 |
+| `PARSE_VIDEO_PY_CHANNELS_NO_BROWSER` | 空 | 设为 `1` 禁用视频号浏览器兜底 |
+| `PARSE_VIDEO_PY_CHANNELS_TIMEOUT` | `25` | 浏览器嗅探超时（秒） |
+| `CHANNELS_DATA_DIR` | `<DOUYIN_DATA_DIR>` | 视频号数据目录（profile / 二维码） |
+| `PARSE_VIDEO_PY_CHANNELS_PROFILE_DIR` | `<data>/channels_profile` | 视频号常驻浏览器 profile |
+| `CHANNELS_LOGIN_TIMEOUT` | `300` | 视频号扫码登录超时（秒） |
+| `PARSE_VIDEO_PY_CHANNELS_HEADLESS` | `1` | 设为 `0` 显示浏览器窗口（调试） |
+| `PARSE_VIDEO_PY_CHANNELS_BROWSER_CHANNEL` | 空 | 浏览器 channel（`msedge`/`chrome`） |
+| `PARSE_VIDEO_PY_CHANNELS_LOGIN_COOKIES` | 空 | 追加登录判定 Cookie 名（逗号分隔） |
+| `PARSE_VIDEO_PY_PUBLIC_BASE_URL` | 空 | 服务公网基址，用于把加密直链改写成本服务解密代理 |
 
 ### Web / 认证 / 代理
 
@@ -297,6 +387,18 @@ curl 'http://127.0.0.1:8000/video/share/url/parse?url=视频分享链接' | jq
 | images | 图集图片列表 |
 | images.[index].url | 图集图片地址 |
 | images.[index].live_photo_url | 图集图片 livephoto 视频地址 |
+| decode_key | 加密直链的解密种子（目前仅视频号返回；为空表示直链可直接播放） |
+| enc_limit | 被加密的字节数（配合 decode_key，默认 131072） |
+
+### 其他接口
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/download?url=<直链>[&dk=<decode_key>&enc=<字节数>]` | 代理下载（带 Referer 绕防盗链）；带 `dk` 时边下边解密 |
+| GET | `/channels/login/qrcode` | 视频号扫码登录：返回二维码 base64 与落盘路径 |
+| GET | `/channels/login/status` | 视频号登录状态（idle/pending/success/expired/failed） |
+| GET | `/channels/login/logged_in` | 轻量查询视频号登录态（不启动浏览器） |
+| GET | `/channels/login/logout` | 清除视频号登录态（删除 profile Cookie） |
 
 > 字段除了视频地址，其他字段可能为空。
 

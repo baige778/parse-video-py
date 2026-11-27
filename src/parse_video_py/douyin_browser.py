@@ -507,3 +507,43 @@ async def shutdown() -> None:
         except Exception:
             pass
         _pw = None
+
+async def get_profile() -> dict:
+    """读取当前登录账号的昵称/头像/Cookie 到期时间（失败返回空值）。"""
+    info = {"name": "", "avatar": "", "expires_at": ""}
+
+    async def _read(ctx):
+        try:
+            cookies = await ctx.cookies()
+            for c in cookies:
+                if c.get("name") in ("sessionid", "sid_tt") and c.get("expires"):
+                    info["expires_at"] = time.strftime(
+                        "%Y-%m-%d %H:%M", time.localtime(float(c["expires"]))
+                    )
+                    break
+        except Exception:
+            pass
+        page = await ctx.new_page()
+        try:
+            await page.goto("https://www.douyin.com/", wait_until="domcontentloaded", timeout=_GOTO_TIMEOUT)
+            await page.wait_for_timeout(3000)
+            data = await page.evaluate(
+                "() => { const i=document.querySelector('img[src*=\"aweme-avatar\"], .avatar img, header img');"
+                " const n=document.querySelector('[data-e2e=\"user-info\"] span, .user-name, header span');"
+                " return {avatar: i?i.src:'', name: n?(n.innerText||'').trim():''}; }"
+            )
+            info["avatar"] = data.get("avatar", "")
+            info["name"] = data.get("name", "")
+        except Exception:
+            pass
+        finally:
+            try:
+                await page.close()
+            except Exception:
+                pass
+        return info
+
+    try:
+        return await with_context(_read)
+    except Exception:
+        return info

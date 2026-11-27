@@ -79,6 +79,9 @@ class VideoInfo:
     # 视频封面地址
     cover_url: str
 
+    # 同一文件的多个 CDN 镜像地址（抖音 play_addr.url_list 等），供客户端择优/换源
+    video_url_list: List[str] = dataclasses.field(default_factory=list)
+
     # 视频标题
     title: str = ""
 

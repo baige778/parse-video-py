@@ -82,6 +82,9 @@ def _item_to_videoinfo(item: dict) -> VideoInfo:
     return VideoInfo(
         video_url=video_url,
         cover_url=cover_url,
+        video_url_list=(
+            [u.replace("playwm", "play") for u in play_urls] if not images else []
+        ),
         music_url=music_url,
         title=item.get("desc") or "",
         images=images,
