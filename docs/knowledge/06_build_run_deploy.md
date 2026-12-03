@@ -21,6 +21,13 @@ source_commit: dd55df3
 | `PARSE_VIDEO_USERNAME` | Basic Auth 用户名 | 是 | 不设置=不开启 | `web.py:34` | `web.py:34` |
 | `PARSE_VIDEO_PASSWORD` | Basic Auth 密码 | 是 | 不设置=不开启 | `web.py:35` | `web.py:35` |
 | `PARSE_VIDEO_PROXY` | HTTP/HTTPS 代理地址 | 是 | 不设置=直连 | `utils.py:create_async_client()` | `utils.py` |
+| `PARSE_VIDEO_PY_CHANNELS_YUANBAO_COOKIE` | 视频号纯 HTTP 取直链（元宝登录 Cookie） | 是 | 不设置=跳过该策略 | `parser/wechat_channels.py` | `parser/wechat_channels.py` |
+| `PARSE_VIDEO_PY_PUBLIC_BASE_URL` | 服务公网基址，改写视频号加密直链为解密代理 | 否 | 不设置=按请求 Host 推导 | `web.py:_download_base_url()` | `web.py` |
+| `CHANNELS_DATA_DIR` | 视频号 profile/二维码目录 | 否 | 回退 `DOUYIN_DATA_DIR` → `/data` | `channels_browser.py` | `channels_browser.py` |
+| `PARSE_VIDEO_PY_CHANNELS_NO_BROWSER` | 关闭视频号浏览器兜底 | 否 | 不设置=启用 | `channels_browser.py` | `channels_browser.py` |
+
+> 视频号登录态与抖音一样落在挂载卷 `/data`（`channels_profile/`），
+> 容器重建时只要挂载还在就无需重新扫码；其余 `PARSE_VIDEO_PY_CHANNELS_*` 见 README。
 
 ## 安装依赖
 

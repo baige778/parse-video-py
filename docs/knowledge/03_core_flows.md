@@ -218,3 +218,56 @@ confidence: high
 ### 未确认事项
 
 - 风控返回精简 SSR 的概率与触发条件未知（实测同一出口 IP 短时间内时通时不通）
+
+## 流程：微信视频号解析（元宝凭证 / 免登录预览 / 登录态嗅探 + 解密）
+
+### 是否已确认
+
+- 状态：已确认
+- 证据来源：`parser/wechat_channels.py`、`channels_decrypt.py`、`channels_browser.py`；
+  2026-11-27 实测 `finder-preview/api/feed/get_feed_info`（`shortUri` 免登录返回
+  `data.feedInfo/authorInfo/sceneInfo`，**无 `objectDesc.media`**，即无视频直链；
+  不可播内容以 HTTP 201 + `data.errMsg.title` 返回）；元宝接口未登录返回 HTTP 401
+
+### 执行链路
+
+1. `parse_share_url()` → `extract_sph_id()` 取分享短链 id（`/sph/<id>`、`?id=`、纯 id 三种形态）
+2. `_parse()` 按策略顺序尝试，任一策略拿到 `video_url` 即返回，失败原因汇总进异常：
+   - `yuanbao`（配了 Cookie 才进）：`POST yuanbao.tencent.com/api/weixin/get_parse_result`
+     → 从 `data.playable_url` 取 `token`(generalToken) 与 `eid`(exportId)
+     → `_request_feed_info(export_id, general_token)` 拿 `objectDesc.media`
+   - `anon`：`_request_feed_info(short_uri=id)`，通常只有封面/文案/图集
+   - `browser`：`channels_browser.sniff_feed_payload()` 打开
+     `channels.weixin.qq.com/finder-preview/pages/sph?id=<id>`，嗅探 `get_feed_info`
+     响应与 `finder.video.qq.com` 播放请求（需已扫码登录）
+3. `build_video_info()` 拼装：`video_url = media.url + media.urlToken`、
+   `decode_key = media.decodeKey`、`enc_limit = media.encLength or 131072`
+4. Web 层 `_video_info_to_dict()`：`decode_key` 非空时把 `video_url` 改写为
+   `GET /download?url=...&dk=...&enc=...`；该路由用 `channels_decrypt.decrypt_bytes`
+   对流的前 `enc_limit` 字节做 Isaac64 密钥流异或，调用方直接得到可播文件
+
+### 关键代码
+
+| 函数 | 职责 | 来源 |
+|---|---|---|
+| `WeChatChannels._parse()` | 三策略编排与报错汇总 | `parser/wechat_channels.py` |
+| `WeChatChannels._via_yuanbao()` | 元宝换预览凭证（generalToken/exportId） | `parser/wechat_channels.py` |
+| `WeChatChannels._request_feed_info()` | finder-preview 详情接口（exportId / shortUri 两种入参） | `parser/wechat_channels.py` |
+| `build_video_info()` / `extract_playable()` | 响应 → VideoInfo（直链 + decodeKey + encLimit） | `parser/wechat_channels.py` |
+| `keystream()` / `decrypt_bytes()` | Isaac64 密钥流与前 N 字节解密（支持 Range 偏移） | `channels_decrypt.py` |
+| `sniff_feed_payload()` | 预览页响应嗅探 | `channels_browser.py` |
+| `ChannelsLoginManager` | 扫码登录状态机 | `channels_login.py` |
+| `_video_info_to_dict()` / `download_proxy()` | 加密直链改写 / 边下边解密 | `web.py` |
+
+### 修改风险
+
+- `decodeKey` 与直链**一一对应且分钟级失效**：不要在缓存里复用旧 key，也不要跨响应拼 URL
+- Isaac64 移植必须与 Go 参考实现逐句一致（`mix()` 语句顺序、`BigEndian`、只解密前 encLimit 字节）
+- 解密偏移取自上游 `Content-Range`，改动 Range 透传会让分段下载解出坏文件
+- `_build_feed_error()` 依赖 `errCode` 与 `data.errMsg`，腾讯用 2xx 返回业务错误，不要只按 HTTP 状态判断
+- `weixin.qq.com` 域名为视频号独占，新增 qq.com 系域名时注意 `parser/__init__.py` 的子串匹配顺序
+
+### 未确认事项
+
+- 元宝通道返回的 `playable_url` 有效期、以及是否存在不依赖元宝账号的官方预览凭证，未做长期观测
+- 部分作品仅 App 内可播，三种策略都拿不到直链（属腾讯侧限制，非服务故障）

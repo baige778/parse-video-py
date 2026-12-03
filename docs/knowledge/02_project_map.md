@@ -33,7 +33,7 @@ confidence: high
 |---|---|---|---|
 | `main.py` | Web 服务启动入口 | 是 | `main.py:1-6` |
 | `src/parse_video_py/` | 主包源码 | 是 | `pyproject.toml:packages` |
-| `src/parse_video_py/parser/` | 26 个平台解析器 + BaseParser + 路由映射 | 是 | `src/parse_video_py/parser/__init__.py` |
+| `src/parse_video_py/parser/` | 27 个平台解析器 + BaseParser + 路由映射 | 是 | `src/parse_video_py/parser/__init__.py` |
 | `src/parse_video_py/web.py` | FastAPI 应用、路由、Basic Auth | 是 | `src/parse_video_py/web.py` |
 | `src/parse_video_py/cli/` | CLI 命令行工具 | 是 | `src/parse_video_py/cli/__init__.py` |
 | `src/parse_video_py/utils.py` | URL 提取、query 参数解析工具 | 是 | `src/parse_video_py/utils.py` |
@@ -62,7 +62,10 @@ confidence: high
 | CLI 解析逻辑 | `cli/_parse.py` | 解析命令核心逻辑、批量解析、并发控制 | cli/__init__.py | 中 | `cli/_parse.py` |
 | CLI 输出 | `cli/output.py` | 结果格式化（text/json） | cli/_parse.py | 低 | `cli/output.py` |
 | 工具函数 | `utils.py` | URL 提取、query 参数解析、HTTP 客户端工厂 | web.py、cli/_parse.py、所有解析器 | **高** | `utils.py` |
-| 26 个解析器 | `parser/*.py` | 各平台视频/图集解析 | parser/__init__.py 路由 | 中 | `parser/` |
+| 视频号解密 | `channels_decrypt.py` | Isaac64 密钥流生成与 XOR 解密（前 128KB 加密流） | web.py `/download`、cli `decrypt`、视频号解析器 | 中 | `channels_decrypt.py` |
+| 视频号浏览器 | `channels_browser.py` | 常驻持久化 Chromium + 预览页响应嗅探、登录态判定 | parser/wechat_channels.py、channels_login.py | 中 | `channels_browser.py` |
+| 视频号登录 | `channels_login.py` | 视频号网页端扫码登录状态机（单例） | web.py `/channels/login/*` | 中 | `channels_login.py` |
+| 27 个解析器 | `parser/*.py` | 各平台视频/图集解析 | parser/__init__.py 路由 | 中 | `parser/` |
 
 ## 外部依赖
 
@@ -90,6 +93,11 @@ confidence: high
 | GET | `/` | Web 界面 | `web.py:read_item` | `web.py:64` |
 | GET | `/video/share/url/parse` | 分享链接解析 | `web.py:share_url_parse` | `web.py:75` |
 | GET | `/video/id/parse` | 视频 ID 解析 | `web.py:video_id_parse` | `web.py:98` |
+| GET | `/download` | 代理下载 + 加密流解密（`dk`/`enc` 参数） | `web.py:download_proxy` | `web.py` |
+| GET | `/channels/login/qrcode` | 视频号扫码登录二维码 | `web.py:channels_login_qrcode` | `web.py` |
+| GET | `/channels/login/status` | 视频号登录状态 | `web.py:channels_login_status` | `web.py` |
+| GET | `/channels/login/logged_in` | 视频号登录态轻量查询 | `web.py:channels_login_logged_in` | `web.py` |
+| GET | `/channels/login/logout` | 清除视频号登录态 | `web.py:channels_login_logout` | `web.py` |
 | MCP | `/mcp` | AI 工具集成 | FastApiMCP 自动注册 | `web.py:26-27,114` |
 
 ## 环境变量
@@ -99,6 +107,20 @@ confidence: high
 | `PARSE_VIDEO_USERNAME` | Basic Auth 用户名 | 是 | 未设置=不开启 | `web.py:34` | `web.py:34` |
 | `PARSE_VIDEO_PASSWORD` | Basic Auth 密码 | 是 | 未设置=不开启 | `web.py:35` | `web.py:35` |
 | `PARSE_VIDEO_PROXY` | HTTP 代理地址 | 是 | 未设置=不使用代理，格式：`http://[user:pass@]host:port` | `utils.py:create_async_client()` | `utils.py` |
+| `PARSE_VIDEO_PY_CHANNELS_YUANBAO_COOKIE` | 元宝登录 Cookie（视频号纯 HTTP 取直链） | 是 | 未设置=该策略跳过 | `parser/wechat_channels.py` | `parser/wechat_channels.py` |
+| `PARSE_VIDEO_PY_CHANNELS_YUANBAO_HEADERS` | 追加/覆盖元宝请求头（JSON） | 否 | 空 | `parser/wechat_channels.py` | `parser/wechat_channels.py` |
+| `PARSE_VIDEO_PY_CHANNELS_PREFER_BROWSER` | 视频号优先走浏览器嗅探 | 否 | 空 | `parser/wechat_channels.py` | `parser/wechat_channels.py` |
+| `PARSE_VIDEO_PY_CHANNELS_NO_BROWSER` | 禁用视频号浏览器兜底 | 否 | 空 | `channels_browser.py` | `channels_browser.py` |
+| `PARSE_VIDEO_PY_CHANNELS_TIMEOUT` | 视频号嗅探超时（秒） | 否 | `25` | `channels_browser.py` | `channels_browser.py` |
+| `CHANNELS_DATA_DIR` | 视频号数据目录 | 否 | 回退 `DOUYIN_DATA_DIR` → `/data` | `channels_browser.py` | `channels_browser.py` |
+| `PARSE_VIDEO_PY_CHANNELS_PROFILE_DIR` | 视频号浏览器 profile | 否 | `<data>/channels_profile` | `channels_browser.py` | `channels_browser.py` |
+| `CHANNELS_LOGIN_TIMEOUT` | 视频号扫码超时（秒） | 否 | `300` | `channels_login.py` | `channels_login.py` |
+| `PARSE_VIDEO_PY_CHANNELS_HEADLESS` | 视频号浏览器是否无头 | 否 | `1` | `channels_browser.py` | `channels_browser.py` |
+| `PARSE_VIDEO_PY_CHANNELS_BROWSER_CHANNEL` | 视频号浏览器 channel | 否 | 空（内置 Chromium） | `channels_browser.py` | `channels_browser.py` |
+| `PARSE_VIDEO_PY_CHANNELS_LOGIN_COOKIES` | 追加登录判定 Cookie 名 | 否 | 空 | `channels_browser.py` | `channels_browser.py` |
+| `PARSE_VIDEO_PY_PUBLIC_BASE_URL` | 服务公网基址，用于改写加密直链为解密代理 | 否 | 空（按请求 Host 推导） | `web.py:_download_base_url()` | `web.py` |
+
+> 抖音风控兜底相关的 `PARSE_VIDEO_PY_DOUYIN_*` 见 README「环境变量」小节。
 
 ## 未确认事项
 

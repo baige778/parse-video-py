@@ -36,6 +36,7 @@ class VideoSource(Enum):
     QQVideo = "qqvideo"  # 腾讯视频
     Sohu = "sohu"  # 搜狐视频
     CCTV = "cctv"  # 央视网
+    WeChatChannels = "wechat_channels"  # 微信视频号
 
 
 @dataclasses.dataclass
@@ -93,6 +94,12 @@ class VideoInfo:
 
     # 视频作者信息
     author: VideoAuthor = dataclasses.field(default_factory=VideoAuthor)
+
+    # 加密直链的解密种子（Isaac64），空表示直链可播无需解密
+    decode_key: str = ""
+
+    # 被解密密钥覆盖的字节数（视频号 CDN 固定加密文件前 128KB）
+    enc_limit: int = 0
 
 
 class BaseParser(ABC):

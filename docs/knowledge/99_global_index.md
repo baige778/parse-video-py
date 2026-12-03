@@ -57,6 +57,11 @@ last_scanned_at: 2026-06-08
 | `utils.py:extract_url()` | URL 提取正则匹配 | 所有解析入口 | 中 |
 | `utils.py:create_async_client()` | HTTP 客户端工厂（代理注入） | 所有解析器 HTTP 请求 | 高 |
 | `cli/_parse.py:run_parse()` | CLI 解析命令入口 | CLI 批量解析 | 中 |
+| `parser/wechat_channels.py:WeChatChannels` | 视频号三策略解析（元宝/免登录/浏览器嗅探） | 视频号解析流程 | 中 |
+| `channels_decrypt.py` | Isaac64 密钥流解密（视频号加密流） | `/download`、CLI decrypt | 中 |
+| `channels_browser.py` / `channels_login.py` | 视频号常驻登录态浏览器与扫码登录 | 视频号解析流程 | 中 |
+| `web.py:_video_info_to_dict()` | 加密直链改写为本服务解密代理地址 | API 响应格式 | **高** |
+| `web.py:download_proxy()` | 代理下载 + 边下边解密 | 视频号/防盗链下载 | **高** |
 
 ## 配置索引
 
@@ -65,6 +70,10 @@ last_scanned_at: 2026-06-08
 | `PARSE_VIDEO_USERNAME` | Basic Auth 用户名 | `web.py:34` | 中（需重启服务） |
 | `PARSE_VIDEO_PASSWORD` | Basic Auth 密码 | `web.py:35` | 中（需重启服务） |
 | `PARSE_VIDEO_PROXY` | HTTP/HTTPS 代理地址 | `utils.py:create_async_client()` | 中（需重启服务） |
+| `PARSE_VIDEO_PY_CHANNELS_YUANBAO_COOKIE` | 视频号纯 HTTP 取直链凭证来源 | `parser/wechat_channels.py` | 中（敏感，需重启） |
+| `PARSE_VIDEO_PY_PUBLIC_BASE_URL` | 加密直链改写用的公网基址 | `web.py:_download_base_url()` | 中（需重启服务） |
+| `PARSE_VIDEO_PY_CHANNELS_NO_BROWSER` | 关闭视频号浏览器兜底 | `channels_browser.py` | 低 |
+| `CHANNELS_DATA_DIR` / `PARSE_VIDEO_PY_CHANNELS_PROFILE_DIR` | 视频号 profile 目录 | `channels_browser.py` | 低 |
 | `pyproject.toml:dependencies` | 核心依赖声明 | 构建安装 | 中 |
 | `pyproject.toml:project.scripts` | CLI 入口点 | CLI 安装 | 中 |
 

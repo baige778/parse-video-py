@@ -2,6 +2,25 @@
 
 所有重要变更均会记录在此文件中。
 
+## [Unreleased]
+
+### 新增
+
+- **微信视频号解析（新增 `VideoSource.WeChatChannels`）**：支持 `https://weixin.qq.com/sph/<id>` 分享链接，
+  三级策略自动降级 —— ① 元宝通道（纯 HTTP，`PARSE_VIDEO_PY_CHANNELS_YUANBAO_COOKIE`
+  换取 generalToken/exportId 后取 `objectDesc.media` 原始直链）② 免登录预览接口
+  （仅封面/文案/图集）③ 常驻登录态浏览器嗅探（`/channels/login/qrcode` 扫码一次，
+  profile 落盘长期复用）
+- **视频号加密流解密**：视频号 CDN 的 MP4 前 128KB 为 Isaac64 密钥流异或加密，
+  新增 `channels_decrypt.py`（移植 Go 参考实现）；`VideoInfo` 增加 `decode_key` /
+  `enc_limit` 字段，Web 层在 `decode_key` 非空时自动把 `video_url` 改写为
+  `/download?url=...&dk=...&enc=...` 解密代理，调用方无需改动即得可播放文件；
+  `/download` 支持 Range 透传并按 `Content-Range` 偏移解密
+- **视频号扫码登录接口**：`/channels/login/qrcode`、`/status`、`/logged_in`、`/logout`
+- **CLI `decrypt` 命令**：`parse-video-py decrypt -i enc.mp4 -o dec.mp4 -k <decodeKey>`
+  本地解密已下载的加密视频
+
+
 ## [v0.0.17] - 2026-11-27
 
 ### 新增
@@ -9,8 +28,6 @@
 - **网页端账号状态能力**：新增账号状态查询、扫码登录、退出登录与刷新，网页右上角可直接查看登录状态、昵称头像与有效期；状态走本地缓存，页面打开即可显示，超过 5 分钟才在后台刷新，二维码改为后台生成，不再阻塞页面
 - **视频多线路地址**：解析结果会附带同一视频的多条 CDN 线路，供插件并发测速、择优下载与失败换源
 - **B站分享短链新域名**：新增支持 `bili2233.cn`、`bili22.cn`、`bili23.cn`
-- **未知短链自动确认**：遇到非已知平台的短链时会跟随一次，取到最终地址后再判断平台；对内网、回环等地址拒绝跟随
-
 ---
 
 ## [v0.0.16] - 2026-10-09

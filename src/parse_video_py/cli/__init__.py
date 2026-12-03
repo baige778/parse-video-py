@@ -24,12 +24,27 @@ def version():
 def parse(
     urls: list[str] = typer.Argument(None, help="视频分享链接"),
     fmt: str = typer.Option("text", "--format", help="输出格式: json, text"),
-    file: str = typer.Option(None, "--file", "-f", help="从文件读取链接（每行一个，- 代表 stdin）"),
+    file: str = typer.Option(
+        None, "--file", "-f", help="从文件读取链接（每行一个，- 代表 stdin）"
+    ),
 ):
     """解析视频分享链接，支持单条和多条"""
     from parse_video_py.cli._parse import run_parse
 
     run_parse(urls, fmt, file)
+
+
+@app.command()
+def decrypt(
+    input: str = typer.Option(..., "--input", "-i", help="已下载的加密视频文件路径"),
+    output: str = typer.Option(..., "--output", "-o", help="解密后输出文件路径"),
+    key: str = typer.Option(..., "--key", "-k", help="解码密钥（响应里的 decodeKey）"),
+    enc: int = typer.Option(0, "--enc", "-e", help="加密字节数，默认 131072（128KB）"),
+):
+    """解密视频号等平台下载的加密 MP4（Isaac64 密钥流异或）"""
+    from parse_video_py.cli._decrypt import run_decrypt
+
+    run_decrypt(input, output, key, enc)
 
 
 @app.command()

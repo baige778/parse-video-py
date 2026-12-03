@@ -174,5 +174,12 @@ douyin_cookies.txt
 douyin_cookies.json
 .douyin_profile/
 
+# 视频号 / 元宝运行时数据：浏览器登录 profile、扫码产物（请勿提交）
+/data/
+yuanbao_cookies.txt
+channels_cookies.txt
+channels_qrcode.*
+douyin_qrcode.*
+
 # macOS
 .DS_Store
