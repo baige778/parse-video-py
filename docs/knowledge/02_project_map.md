@@ -33,7 +33,7 @@ confidence: high
 |---|---|---|---|
 | `main.py` | Web 服务启动入口 | 是 | `main.py:1-6` |
 | `src/parse_video_py/` | 主包源码 | 是 | `pyproject.toml:packages` |
-| `src/parse_video_py/parser/` | 27 个平台解析器 + BaseParser + 路由映射 | 是 | `src/parse_video_py/parser/__init__.py` |
+| `src/parse_video_py/parser/` | 26 个平台解析器 + BaseParser + 路由映射 | 是 | `src/parse_video_py/parser/__init__.py` |
 | `src/parse_video_py/web.py` | FastAPI 应用、路由、Basic Auth | 是 | `src/parse_video_py/web.py` |
 | `src/parse_video_py/cli/` | CLI 命令行工具 | 是 | `src/parse_video_py/cli/__init__.py` |
 | `src/parse_video_py/utils.py` | URL 提取、query 参数解析工具 | 是 | `src/parse_video_py/utils.py` |
@@ -65,7 +65,7 @@ confidence: high
 | 视频号解密 | `channels_decrypt.py` | Isaac64 密钥流生成与 XOR 解密（前 128KB 加密流） | web.py `/download`、cli `decrypt`、视频号解析器 | 中 | `channels_decrypt.py` |
 | 视频号浏览器 | `channels_browser.py` | 常驻持久化 Chromium + 预览页响应嗅探、登录态判定 | parser/wechat_channels.py、channels_login.py | 中 | `channels_browser.py` |
 | 视频号登录 | `channels_login.py` | 视频号网页端扫码登录状态机（单例） | web.py `/channels/login/*` | 中 | `channels_login.py` |
-| 27 个解析器 | `parser/*.py` | 各平台视频/图集解析 | parser/__init__.py 路由 | 中 | `parser/` |
+| 26 个平台解析器 | `parser/*.py` | 各平台视频/图集解析 | parser/__init__.py 路由 | 中 | `parser/` |
 
 ## 外部依赖
 

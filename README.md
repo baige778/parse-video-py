@@ -4,7 +4,7 @@
 
 Python 短视频 / 图集去水印解析服务
 
-**27 平台视频 · 5 平台图集 · LivePhoto · Web API / CLI / MCP**
+**26 平台视频 · 5 平台图集 · LivePhoto · Web API / CLI / MCP**
 
 镜像托管于 GitHub Container Registry：`ghcr.io/baige778/parse-video-py`
 
@@ -23,7 +23,7 @@ Python 短视频 / 图集去水印解析服务
 
 ## 简介
 
-- **视频解析**：27 个平台去水印直链
+- **视频解析**：26 个平台去水印直链
 - **图集解析**：抖音 / 快手 / 小红书 / 皮皮虾 / 微博，含 LivePhoto（抖音、小红书）
 - **三种接入方式**：FastAPI Web API（含前端页面）、CLI 命令行、[MCP](https://modelcontextprotocol.io/)（`/mcp`）
 - **抖音风控兜底**：原生 HTML 解析 → 持久化登录态无头浏览器兜底，逐级降级
