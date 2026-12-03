@@ -3155,6 +3155,8 @@ window.addEventListener('resize', function() {
   <div class="acct-toggle" onclick="toggleAcctPanel()">&#128100;</div>
   <div class="acct-list">
     <div class="acct-item" id="acct-btn-douyin" onclick="openAccount('douyin')">&#127925;<i class="dot"></i></div>
+    <div class="acct-item" id="acct-btn-channels" onclick="openAccount('channels')">&#128250;<i class="dot"></i></div>
+    <div class="acct-item" id="acct-btn-yuanbao" onclick="openAccount('yuanbao')">&#128176;<i class="dot"></i></div>
     
   </div>
 </div>
@@ -3163,7 +3165,11 @@ window.addEventListener('resize', function() {
 </div>
 <script>
 (function(){
-  var PLAT = {douyin:{icon:'\uD83C\uDFB5',name:'\u6296\u97F3'}};
+  var PLAT = {
+    douyin:{icon:'\uD83C\uDFB5',name:'\u6296\u97F3',app:'\u6296\u97F3'},
+    channels:{icon:'\uD83D\uDCFA',name:'\u89C6\u9891\u53F7',app:'\u5FAE\u4FE1'},
+    yuanbao:{icon:'\uD83D\uDCB0',name:'\u5143\u5B9D',app:'\u5FAE\u4FE1'}
+  };
   var state = {data:{}, timer:null, platform:null, qrShown:false};
 
   function api(url, opt){
@@ -3177,7 +3183,7 @@ window.addEventListener('resize', function() {
   };
 
   function paintButtons(){
-    ['douyin'].forEach(function(p){
+    Object.keys(PLAT).forEach(function(p){
       var el = $('acct-btn-'+p); if(!el) return;
       var info = state.data[p] || {};
       el.classList.toggle('on', !!info.logged_in);
@@ -3198,7 +3204,7 @@ window.addEventListener('resize', function() {
     $('acctCard').innerHTML =
       '<div class="hint">'+PLAT[p].icon+' '+PLAT[p].name+'</div>' + av +
       '<div class="name">'+(info.name||'\u5DF2\u767B\u5F55\u8D26\u53F7')+'</div>' +
-      '<div class="meta">'+(info.expires_at?('\u6709\u6548\u671F\u81F3\uFF1A'+info.expires_at):'\u6709\u6548\u671F\uFF1A\u672A\u77E5')+'</div>' +
+      '<div class="meta">'+(info.expires_at?('\u6709\u6548\u671F\u81F3\uFF1A'+info.expires_at):(info.note||'\u6709\u6548\u671F\uFF1A\u672A\u77E5'))+'</div>' +
       '<div class="acct-actions">' +
         '<button class="acct-btn ghost" onclick="refreshAccount()">\u5237\u65B0</button>' +
         '<button class="acct-btn primary" onclick="logoutAccount()">\u9000\u51FA\u8D26\u53F7</button>' +
@@ -3206,10 +3212,11 @@ window.addEventListener('resize', function() {
   }
 
   function renderQr(p, data){
-    var qr = data.qrcode_base64 ? '<img class="qr" src="data:image/png;base64,'+data.qrcode_base64+'">' : '';
+    var mime = data.qrcode_mime || 'image/png';
+    var qr = data.qrcode_base64 ? '<img class="qr" src="data:'+mime+';base64,'+data.qrcode_base64+'">' : '';
     var tip = data.qr_status === 'failed'
       ? ('\u4E8C\u7EF4\u7801\u83B7\u53D6\u5931\u8D25\uFF1A' + (data.qr_error || '\u672A\u77E5\u9519\u8BEF'))
-      : (qr ? ('\u8BF7\u4F7F\u7528' + PLAT[p].name + 'APP\u626B\u7801\u767B\u5F55') : '\u6B63\u5728\u83B7\u53D6\u4E8C\u7EF4\u7801\u2026');
+      : (qr ? ('\u8BF7\u4F7F\u7528' + (PLAT[p].app||PLAT[p].name) + '\u626B\u7801\u767B\u5F55') : (data.qr_status === 'loading' ? '\u6B63\u5728\u83B7\u53D6\u4E8C\u7EF4\u7801\u2026\uFF08\u9996\u6B21\u53EF\u80FD\u9700\u8981 10-30 \u79D2\uFF09' : '\u6B63\u5728\u83B7\u53D6\u4E8C\u7EF4\u7801\u2026'));
     $('acctCard').innerHTML =
       '<div class="hint">'+PLAT[p].icon+' '+PLAT[p].name+'</div>' + qr +
       '<div class="hint">'+tip+'</div>' +
@@ -3235,7 +3242,7 @@ window.addEventListener('resize', function() {
     $('acctMask').classList.add('show');
     var info = state.data[p] || {};
     if(info.logged_in){ renderAccount(p); return; }
-    $('acctCard').innerHTML = '<div class="hint">'+PLAT[p].icon+' '+PLAT[p].name+'</div><div class="hint">\u6B63\u5728\u83B7\u53D6\u4E8C\u7EF4\u7801\u2026</div>';
+    $('acctCard').innerHTML = '<div class="hint">'+PLAT[p].icon+' '+PLAT[p].name+'</div><div class="hint">\u6B63\u5728\u83B7\u53D6\u4E8C\u7EF4\u7801\u2026\uFF08\u9996\u6B21\u53EF\u80FD\u9700\u8981 10-30 \u79D2\uFF09</div>';
     api('/accounts/'+p+'/qrcode').then(function(){ poll(); }).catch(function(){ poll(); });
   };
 
